@@ -1,12 +1,7 @@
 # CVPR2026-Adaptive Learned Image Compression with Graph Neural Networks
 
 
-<img src="./assets/logo.png"  style="zoom: 33%;" />
-
-Our code and some of the checkpoints are released. In the meantime, if you are interested, please feel free to check out our previous paper and open-source repository: [Content-Aware Mamba for Learned Image Compression (ICLR 2026)](https://openreview.net/forum?id=WwDNiisZQm), [CMIC GitHub](https://github.com/UnoC-727/CMIC).
-
-
-
+<a href="./assets/logo.png"><img src="./assets/readme/logo.webp" alt="GLIC" width="100%"></a>
 
 ## Introduction
 
@@ -20,14 +15,14 @@ Efficient image compression relies on modeling both local and global redundancy.
 
 The overall idea and performance of GLIC.
 
-<img src="./assets/teasor.png"  style="zoom: 33%;" />
+<a href="./assets/teasor.png"><img src="./assets/readme/teasor.webp" alt="GLIC overview and compression performance" width="100%"></a>
 
 The detailed architecture of GLIC and GFA block.
 
-<img src="./assets/method.png"  style="zoom: 33%;" />
+<a href="./assets/method.png"><img src="./assets/readme/method.webp" alt="GLIC architecture and GFA block" width="100%"></a>
 
 An example of GLIC’s adaptivity through ERF visualizations
-<img src="./assets/adaptive.png"  style="zoom: 33%;" />
+<a href="./assets/adaptive.png"><img src="./assets/readme/adaptive.webp" alt="Effective receptive field visualizations of GLIC adaptivity" width="100%"></a>
 
 ## R-D data
 
@@ -121,26 +116,6 @@ This implementation builds upon several excellent projects:
 - [CompressAI](https://github.com/InterDigitalInc/CompressAI)
 - [IPG](https://github.com/huawei-noah/Efficient-Computing/tree/master/LowLevel/IPG)
 
-
-
-## Related Publications
-
-
-* **Content-Aware Mamba for Learned Image Compression**  
-  ***Yunuo Chen***, Zezheng Lyu, Bing He, Hongwei Hu, Qi Wang, Yuan Tian, Li Song, Wenjun Zhang, Guo Lu  
-  *ICLR 2026* | [📄 Paper](https://openreview.net/forum?id=WwDNiisZQm) | [💻 Code](https://github.com/UnoC-727/CMIC)
-
-* **Knowledge Distillation for Learned Image Compression**  
-  ***Yunuo Chen***, Zezheng Lyu, Bing He, Ning Cao, Gang Chen, Guo Lu, Wenjun Zhang  
-  *ICCV 2025* | [📄 Paper](https://openaccess.thecvf.com/content/ICCV2025/papers/Chen_Knowledge_Distillation_for_Learned_Image_Compression_ICCV_2025_paper.pdf)
-
-
-
-* **S2CFormer: Revisiting the RD-Latency Trade-off in Transformer-based Learned Image Compression**  
-  ***Yunuo Chen***, Qian Li, Bing He, Donghui Feng, Ronghua Wu, Qi Wang, Li Song, Guo Lu, Wenjun Zhang  
-  *arXiv, 2025* | [📄 Paper](https://arxiv.org/pdf/2502.00700) | [💻 Unofficial Code](https://github.com/tokkiwa/S2CFormer)
-
-  
 ## Contact
 
 Feel free to reach me at [cyril-chenyn@sjtu.edu.cn](cyril-chenyn@sjtu.edu.cn) if you have any question.
