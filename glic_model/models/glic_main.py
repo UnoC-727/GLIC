@@ -2,7 +2,6 @@
 Main GLIC model class
 """
 
-import torch
 import torch.nn as nn
 from typing import cast
 from torch import Tensor
@@ -10,8 +9,6 @@ from torch import Tensor
 from compressai.models.sensetime import Elic2022Official
 from compressai.layers import (
     CheckerboardMaskedConv2d,
-    conv1x1,
-    conv3x3,
     sequential_channel_ramp,
     subpel_conv3x3,
 )
@@ -19,14 +16,14 @@ from compressai.entropy_models import EntropyBottleneck
 from compressai.latent_codecs import (
     ChannelGroupsLatentCodec,
     CheckerboardLatentCodec,
-    GaussianConditionalLatentCodec,
     HyperLatentCodec,
     HyperpriorLatentCodec,
 )
 from compressai.models.utils import conv
 
+from ..layers.basic_layers import GatedFFN, GatedTransformCNN, LayerNorm2d, OLP
 from .encoder_decoder import GLICAnalysisTransform, GLICSynthesisTransform
-from ..layers.basic_layers import GatedTransformCNN, OLP
+from .entropy import GLICGaussianCodec
 
 
 class ParameterAggregationBlock(nn.Module):
@@ -34,7 +31,6 @@ class ParameterAggregationBlock(nn.Module):
 
     def __init__(self, dim, dim_out, expansion_factor=4, **layer_kwargs):
         super().__init__()
-        from ..layers.basic_layers import LayerNorm2d, GatedFFN
 
         self.norm2 = LayerNorm2d(dim_out)
         self.mixer = nn.Conv2d(dim, dim_out, kernel_size=1, stride=1)
@@ -53,7 +49,7 @@ class GLICModel(Elic2022Official):
     """
 
     def __init__(self, N=192, M=320, groups=None, **kwargs):
-        super().__init__(**kwargs)
+        super().__init__(N=N, M=M, groups=groups, **kwargs)
 
         self.g_a = GLICAnalysisTransform(N, M)
         self.g_s = GLICSynthesisTransform(N, M)
@@ -110,7 +106,7 @@ class GLICModel(Elic2022Official):
         # Parameter aggregation models
         param_aggregation = [
             sequential_channel_ramp(
-                self.groups[k] * 2 + (k > 0) * self.groups[k] * 2 + N * 2,
+                (4 if k else 2) * self.groups[k] + 2 * N,
                 self.groups[k] * 2,
                 min_ch=N * 2,
                 num_layers=3,
@@ -127,7 +123,7 @@ class GLICModel(Elic2022Official):
         scctx_latent_codec = {
             f"y{k}": CheckerboardLatentCodec(
                 latent_codec={
-                    "y": GaussianConditionalLatentCodec(quantizer="ste"),
+                    "y": GLICGaussianCodec(),
                 },
                 context_prediction=spatial_context[k],
                 entropy_parameters=param_aggregation[k],

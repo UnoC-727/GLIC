@@ -7,7 +7,7 @@ import torch.nn.functional as F
 import einops
 
 
-def cossim(X_sample, Y_sample, graph=None):
+def cossim(X_sample, Y_sample, graph=None, *, normalized_keys=False):
     """
     Compute cosine similarity between sample tensors.
 
@@ -15,16 +15,20 @@ def cossim(X_sample, Y_sample, graph=None):
         X_sample: Query samples (a, b, m, c)
         Y_sample: Key samples (a, b, n, c)
         graph: Optional graph mask
+        normalized_keys: Keys were normalized before overlapping windows were sampled
 
     Returns:
         Similarity matrix (a, b, m, n)
     """
     sim = torch.einsum('a b m c, a b n c -> a b m n',
                        F.normalize(X_sample, dim=-1),
-                       F.normalize(Y_sample, dim=-1))
+                       Y_sample if normalized_keys else F.normalize(Y_sample, dim=-1))
 
     if graph is not None:
-        sim = sim + (-100.) * (~graph)
+        if not torch.is_grad_enabled() and sim.dtype == torch.float32:
+            sim.add_(~graph, alpha=-100.0)
+        else:
+            sim = sim + (-100.) * (~graph)
 
     return sim
 

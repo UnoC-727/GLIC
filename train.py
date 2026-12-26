@@ -19,6 +19,7 @@ from torchvision import transforms
 
 from Meter import AverageMeterTEST, AverageMeterTRAIN
 from glic_model import GLICModel
+from glic_model.utils.checkpoint import load_state_dict_from_checkpoint
 
 
 def setup_logger(log_file: Path) -> None:
@@ -74,7 +75,10 @@ class RateDistortionLoss(nn.Module):
         self.loss_type = loss_type
         self.mse = nn.MSELoss()
 
-    def forward(self, output: Dict[str, torch.Tensor], target: torch.Tensor) -> Dict[str, torch.Tensor]:
+    def forward(
+        self, output: Dict[str, torch.Tensor], target: torch.Tensor, *,
+        compute_ms_ssim: bool = True,
+    ) -> Dict[str, torch.Tensor]:
         n, _, h, w = target.size()
         num_pixels = n * h * w
 
@@ -92,12 +96,13 @@ class RateDistortionLoss(nn.Module):
             result["distortion_loss"] = mse_loss
             result["loss"] = self.lmbda * (255 ** 2) * mse_loss + bpp_loss
             result["psnr"] = compute_psnr_from_mse(mse_loss)
-            result["ms_ssim"] = ms_ssim(
-                torch.round(output["x_hat"] * 255.0),
-                torch.round(target * 255.0),
-                data_range=255.0,
-                size_average=True,
-            )
+            if compute_ms_ssim:
+                result["ms_ssim"] = ms_ssim(
+                    torch.round(output["x_hat"] * 255.0),
+                    torch.round(target * 255.0),
+                    data_range=255.0,
+                    size_average=True,
+                )
         else:
             ms_ssim_value = ms_ssim(output["x_hat"], target, data_range=1.0, size_average=True)
             result["distortion_loss"] = 1.0 - ms_ssim_value
@@ -187,7 +192,16 @@ def build_dataloader(
 
 def evaluate(epoch_or_step: int, dataloader: DataLoader, model: nn.Module, criterion: RateDistortionLoss) -> float:
     """Run evaluation on the validation set."""
-    model.eval()
+    was_training = model.training
+    try:
+        model.eval()
+        return _evaluate(epoch_or_step, dataloader, model, criterion)
+    finally:
+        model.train(was_training)
+
+
+@torch.no_grad()
+def _evaluate(epoch_or_step, dataloader, model, criterion):
     device = next(model.parameters()).device
 
     loss_meter = AverageMeterTEST()
@@ -197,22 +211,21 @@ def evaluate(epoch_or_step: int, dataloader: DataLoader, model: nn.Module, crite
     psnr_meter = AverageMeterTEST()
     msssim_meter = AverageMeterTEST()
 
-    with torch.no_grad():
-        for batch in dataloader:
-            batch = batch.to(device, non_blocking=True)
+    for batch in dataloader:
+        batch = batch.to(device, non_blocking=True)
 
-            output = model(batch)
-            metrics = criterion(output, batch)
-            aux_value = unwrap_model(model).aux_loss()
+        output = model(batch)
+        metrics = criterion(output, batch)
+        aux_value = unwrap_model(model).aux_loss()
 
-            loss_meter.update(metrics["loss"])
-            bpp_meter.update(metrics["bpp_loss"])
-            distortion_meter.update(metrics["distortion_loss"])
-            aux_meter.update(aux_value)
-            msssim_meter.update(metrics["ms_ssim"])
+        loss_meter.update(metrics["loss"])
+        bpp_meter.update(metrics["bpp_loss"])
+        distortion_meter.update(metrics["distortion_loss"])
+        aux_meter.update(aux_value)
+        msssim_meter.update(metrics["ms_ssim"])
 
-            if not torch.isnan(metrics["psnr"]):
-                psnr_meter.update(metrics["psnr"])
+        if not torch.isnan(metrics["psnr"]):
+            psnr_meter.update(metrics["psnr"])
 
     logging.info(
         "Eval @ %s | Loss: %.4f | Distortion: %.6f | Bpp: %.6f | Aux: %.6f | PSNR: %.4f | MS-SSIM: %.6f",
@@ -250,8 +263,7 @@ def save_checkpoint(
 
 def load_pretrained(model: nn.Module, pretrained_path: str) -> None:
     logging.info("Loading pretrained weights from %s", pretrained_path)
-    checkpoint = torch.load(pretrained_path, map_location="cpu")
-    state_dict = checkpoint["state_dict"] if isinstance(checkpoint, dict) and "state_dict" in checkpoint else checkpoint
+    state_dict = load_state_dict_from_checkpoint(pretrained_path, torch.device("cpu"))
     model.load_state_dict(state_dict, strict=True)
 
 
@@ -262,7 +274,7 @@ def load_checkpoint(
     checkpoint_path: str,
 ) -> Tuple[int, int]:
     logging.info("Loading checkpoint from %s", checkpoint_path)
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
 
     model.load_state_dict(checkpoint["state_dict"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer"])
@@ -489,7 +501,7 @@ def main(argv):
             aux_optimizer.zero_grad(set_to_none=True)
 
             output = model(batch)
-            metrics = criterion(output, batch)
+            metrics = criterion(output, batch, compute_ms_ssim=False)
 
             ortho_loss = unwrap_model(model).ortho_loss()
             total_loss = metrics["loss"] + args.ortho_weight * ortho_loss

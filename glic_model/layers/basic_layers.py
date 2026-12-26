@@ -25,7 +25,7 @@ class LayerNormFunction(torch.autograd.Function):
     def backward(ctx, grad_output):
         eps = ctx.eps
         N, C, H, W = grad_output.size()
-        y, var, weight = ctx.saved_variables
+        y, var, weight = ctx.saved_tensors
         g = grad_output * weight.view(1, C, 1, 1)
         mean_g = g.mean(dim=1, keepdim=True)
         mean_gy = (g * y).mean(dim=1, keepdim=True)
@@ -60,7 +60,9 @@ class GatedFFN(nn.Module):
 
     def forward(self, x):
         x1, x2 = self.project_in(x).chunk(2, dim=1)
-        x = self.project_out(F.gelu(x1) * x2)
+        # Reuse the activation for the gate during inference.
+        gate = F.gelu(x1)
+        x = self.project_out(gate * x2 if torch.is_grad_enabled() else gate.mul_(x2))
         return x
 
 
@@ -117,8 +119,7 @@ class OLP(nn.Module):
         self.out_dim = out_dim
 
         eye_dim = min(in_features, out_dim)
-        # Match original implementation
-        self.identity_matrix = torch.eye(eye_dim)
+        self.register_buffer("identity_matrix", torch.eye(eye_dim), persistent=False)
 
     def loss(self):
         """Compute orthogonality regularization loss."""
@@ -127,7 +128,7 @@ class OLP(nn.Module):
             gram_matrix = torch.mm(kernel_matrix, kernel_matrix.t())
         else:
             gram_matrix = torch.mm(kernel_matrix.t(), kernel_matrix)
-        loss_ortho = F.mse_loss(gram_matrix, self.identity_matrix.to(gram_matrix.device))
+        loss_ortho = F.mse_loss(gram_matrix, self.identity_matrix)
         return loss_ortho
 
     def forward(self, x):

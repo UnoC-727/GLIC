@@ -4,7 +4,7 @@ import logging
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -14,6 +14,7 @@ from torchvision import transforms
 from tqdm import tqdm
 
 from glic_model import GLICModel
+from glic_model.utils.checkpoint import load_state_dict_from_checkpoint
 
 
 IMG_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
@@ -181,11 +182,10 @@ def crop_image(x: torch.Tensor, padding: Tuple[int, int, int, int]) -> torch.Ten
 
 
 def compute_psnr(x: torch.Tensor, x_hat: torch.Tensor) -> float:
-    mse = torch.mean((x - x_hat) ** 2).item()
-    if mse <= 0:
-        return float("inf")
-    return 10.0 * math.log10(1.0 / mse)
-
+    """Average per-image PSNR, independent of how images are batched."""
+    mse = (x - x_hat).square().flatten(1).mean(dim=1)
+    values = [float("inf") if m == 0 else -10.0 * math.log10(m) for m in mse.tolist()]
+    return sum(values) / len(values)
 
 
 def estimate_bpp_from_likelihoods(
@@ -207,29 +207,6 @@ def count_bytes_in_strings(strings: Sequence) -> int:
         else:
             total_bytes += len(group)
     return total_bytes
-
-
-
-def load_state_dict_from_checkpoint(checkpoint_path: str, device: torch.device) -> Dict[str, torch.Tensor]:
-    checkpoint = torch.load(checkpoint_path, map_location=device)
-
-    if not isinstance(checkpoint, dict):
-        raise ValueError(f"Unsupported checkpoint format: {checkpoint_path}")
-    if "state_dict" in checkpoint:
-        state_dict = checkpoint["state_dict"]
-    elif "model_state_dict" in checkpoint:
-        state_dict = checkpoint["model_state_dict"]
-    else:
-        state_dict = checkpoint
-
-    if not isinstance(state_dict, dict):
-        raise ValueError(f"Invalid state_dict in checkpoint: {checkpoint_path}")
-
-    if state_dict and all(key.startswith("module.") for key in state_dict.keys()):
-        state_dict = {key[len("module."):]: value for key, value in state_dict.items()}
-
-    return state_dict
-
 
 
 def build_dataloader(
@@ -265,13 +242,12 @@ def evaluate_forward(
         outputs = model(padded_images)
         recon = crop_image(outputs["x_hat"], padding).clamp_(0.0, 1.0)
 
-        _, _, height, width = images.shape
-        num_pixels = height * width
-
+        batch_size, _, height, width = images.shape
+        # The likelihoods cover the entire batch, including padded symbols.
+        num_pixels = batch_size * height * width
         cur_psnr = compute_psnr(images, recon)
         cur_bpp = estimate_bpp_from_likelihoods(outputs["likelihoods"], num_pixels)
 
-        batch_size = images.size(0)
         avg_psnr.update(cur_psnr, batch_size)
         avg_bpp.update(cur_bpp, batch_size)
 

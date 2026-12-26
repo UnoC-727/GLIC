@@ -2,13 +2,9 @@
 Graph neural network utilities for GLIC model.
 """
 
-import math
-import time
-import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import einops
 
 from .graph_basics import cossim, local_sampling, global_sampling
 
@@ -81,8 +77,7 @@ def compute_sobel_gradients(x, shape=(80, 80), scale=2, he=1):
     # Apply depthwise convolution
     x_padded = F.pad(x_rs, (1, 1, 1, 1), mode='replicate')
     gx = F.conv2d(x_padded, kx, padding=0, groups=Cprime)
-    y_padded = F.pad(x_rs, (1, 1, 1, 1), mode='replicate')
-    gy = F.conv2d(y_padded, ky, padding=0, groups=Cprime)
+    gy = F.conv2d(x_padded, ky, padding=0, groups=Cprime)
 
     # Compute gradient magnitude
     grad_mag = torch.sqrt(gx.pow(2) + gy.pow(2) + 1e-9)  # (B,C',H,W)
